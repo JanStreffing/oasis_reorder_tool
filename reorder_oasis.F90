@@ -51,6 +51,8 @@ program reorder_oasis
   integer :: nfiles, ifile, n
   real(8) :: t0, t1
   integer :: cstat
+  integer :: u, ios
+  character(len=256) :: line
 
   call MPI_Init(ierr)
   call MPI_Comm_rank(MPI_COMM_WORLD, mpi_rank, ierr)
@@ -107,25 +109,39 @@ program reorder_oasis
     write(*,'(A,F8.2,A)') "[rank 0] remap built (", MPI_Wtime()-t0, " s)"
   end if
 
-  ! --- Files to process: hard-coded list --------------------------------------
+  ! --- Files to process: discover rmp_*.nc (+ fixed coupling files) at runtime -
+  ! Resolution/map-name agnostic: matches rmp files for any grid names
+  ! (A320, A640, ...) and any map suffix (GAUSWGT, GAUSWGT_25, BICUBIC, ...).
   ! Anything not present in oasis_in_dir is silently skipped.
-  nfiles = 10
-  allocate(files(nfiles))
-  files( 1) = "rmp_A320_to_feom_BICUBIC.nc"
-  files( 2) = "rmp_A320_to_feom_GAUSWGT.nc"
-  files( 3) = "rmp_feom_to_A320_GAUSWGT.nc"
-  files( 4) = "rmp_RnfO_to_feom_GAUSWGT.nc"
-  files( 5) = "rmp_R320_to_RnfA_GAUSWGT.nc"
-  files( 6) = "rstos.nc"
-  files( 7) = "rstos.nc_recv"
-  files( 8) = "rstas.nc"
-  files( 9) = "rstas.nc_recv"
-  files(10) = "vegin.nc"
-
   if (mpi_rank == 0) then
     call execute_command_line("mkdir -p "//trim(oasis_out_dir), wait=.true., exitstat=cstat)
+    call execute_command_line("cd "//trim(oasis_in_dir)//" && ls -1 rmp_*.nc "// &
+         "rstos.nc rstos.nc_recv rstas.nc rstas.nc_recv vegin.nc 2>/dev/null > "// &
+         trim(oasis_out_dir)//"/.reorder_filelist.txt", wait=.true., exitstat=cstat)
+    nfiles = 0
+    open(newunit=u, file=trim(oasis_out_dir)//"/.reorder_filelist.txt", &
+         status='old', action='read', iostat=ios)
+    if (ios == 0) then
+      do
+        read(u,'(A)',iostat=ios) line
+        if (ios /= 0) exit
+        if (len_trim(line) > 0) nfiles = nfiles + 1
+      end do
+      rewind(u)
+    end if
+  end if
+  call MPI_Bcast(nfiles, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
+  allocate(files(max(nfiles,1)))
+  if (mpi_rank == 0) then
+    do ifile = 1, nfiles
+      read(u,'(A)') files(ifile)
+    end do
+    if (nfiles > 0) close(u)
     write(*,'(A,I0,A)') "[rank 0] processing ", nfiles, " files round-robin across ranks"
   end if
+  do ifile = 1, nfiles
+    call MPI_Bcast(files(ifile), len(files(1)), MPI_CHARACTER, 0, MPI_COMM_WORLD, ierr)
+  end do
   call MPI_Barrier(MPI_COMM_WORLD, ierr)
 
   ! --- Process files: round-robin ---------------------------------------------
