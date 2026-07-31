@@ -129,6 +129,15 @@ program reorder_oasis
       end do
       rewind(u)
     end if
+    if (nfiles == 0) then
+      if (ios == 0) close(u)
+      call execute_command_line("rm -f "//trim(oasis_out_dir)//"/.reorder_filelist.txt", &
+                                wait=.true., exitstat=cstat)
+      write(*,*) "ERROR: no files to reorder in ", trim(oasis_in_dir)
+      write(*,*) "       expected rmp_*.nc, rstos.nc, rstos.nc_recv, rstas.nc,"
+      write(*,*) "       rstas.nc_recv or vegin.nc"
+      call MPI_Abort(MPI_COMM_WORLD, 3, ierr)
+    end if
   end if
   call MPI_Bcast(nfiles, 1, MPI_INTEGER, 0, MPI_COMM_WORLD, ierr)
   allocate(files(max(nfiles,1)))
@@ -136,7 +145,9 @@ program reorder_oasis
     do ifile = 1, nfiles
       read(u,'(A)') files(ifile)
     end do
-    if (nfiles > 0) close(u)
+    close(u)
+    call execute_command_line("rm -f "//trim(oasis_out_dir)//"/.reorder_filelist.txt", &
+                              wait=.true., exitstat=cstat)
     write(*,'(A,I0,A)') "[rank 0] processing ", nfiles, " files round-robin across ranks"
   end if
   do ifile = 1, nfiles
