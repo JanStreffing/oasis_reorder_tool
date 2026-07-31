@@ -30,7 +30,6 @@ skipped.
 | `Makefile` | Builds with Intel + Intel-MPI + NetCDF-Fortran 4.5.3, rpath baked in |
 | `submit.sh` | SLURM batch script (5 ranks x 8 OMP threads on `shared`) |
 | `run.sh` | Same launch logic for an interactive shell |
-| `reorder_oasis` | Pre-built binary |
 
 ## Build
 
@@ -57,8 +56,8 @@ OASIS_IN=/work/ab0246/a270092/input/oasis/cy48r1/TCO319-DARS2/5120
 OASIS_OUT=/work/ab0246/a270092/input/oasis/cy48r1/TCO319-DARS2/NNNN
 ```
 
-then `sbatch submit.sh`. Wall time for the dars2 mesh (3.1 M nodes,
-~5 GB total NetCDF) is ~5–10 s.
+then `make` if you have not already, and `sbatch submit.sh`. Wall time
+for the dars2 mesh (3.1 M nodes, ~5 GB total NetCDF) is ~5–10 s.
 
 ## Levante-specific gotchas
 
