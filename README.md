@@ -8,19 +8,22 @@ ranks) and rewrite it for a different partition (e.g. 4096 or 2560 ranks).
 
 For each natural global FESOM node n, both `dist_OLD/rpart.out` and
 `dist_NEW/rpart.out` give its position in their respective PE-contiguous
-file orderings. Compose old⁻¹ ∘ new to get a permutation, then for each
+file orderings. Compose new ∘ old⁻¹ to get a permutation, then for each
 NetCDF variable in each file:
 
 - **`src_address` / `dst_address` (rmp files)** — if the matching
   `*_grid_size == nod2D`, replace each integer value `v -> remap(v)`
   (1-based).
 - **Any other variable with a dim of size `nod2D`** — read, permute along
-  that dim, write back. Handles 1D and 2D vars.
-- **Everything else** — plain `cp`.
+  that dim, write back. 1D and 2D only: a >2D variable logs a WARNING and
+  is passed through unpermuted, and the run still exits 0.
+- **Every other variable** — left exactly as the `cp` left it.
 
-Files outside the hard-coded list (rmp_*, rstos*, rstas*, vegin) are not
-touched. Files in the list that don't exist in the input dir are silently
-skipped.
+The file list is fixed, and only `rmp_` is a glob: `rmp_*.nc`, `rstos.nc`,
+`rstos.nc_recv`, `rstas.nc`, `rstas.nc_recv`, `vegin.nc`. Entries that
+don't exist in the input dir are silently skipped. Anything else in the
+input dir is not copied to the output dir either, so `OASIS_OUT` is not a
+complete pool directory — it holds these files and nothing more.
 
 ## Files in this directory
 
@@ -44,6 +47,16 @@ make
 
 The Makefile uses `nf-config` for include/lib paths and bakes the NetCDF
 library path as an `rpath`, so the binary runs without `LD_LIBRARY_PATH`.
+
+## Usage
+
+```
+reorder_oasis <dist_old_dir> <dist_new_dir> <oasis_in_dir> <oasis_out_dir>
+```
+
+Runs under MPI: files are handed out round-robin across ranks, and each
+rank uses OpenMP within a file. `submit.sh` and `run.sh` are wrappers
+around this one call.
 
 ## Run on Levante (SLURM)
 
@@ -74,14 +87,38 @@ hit similar issues elsewhere:
    compiler-generated stack temporaries that overflowed for 3.1 M-element
    arrays. Build with `-heap-arrays 64` and run with `ulimit -s unlimited`.
 
+## What it catches, and what it doesn't
+
+Both of these abort the run:
+
+```
+ERROR: nod2D mismatch between rpart.out files:   <old>   <new>
+ERROR: remap permutation is invalid
+```
+
+The first means `DIST_OLD` and `DIST_NEW` are partitions of different
+meshes. The second means an `rpart.out` is not a permutation of the global
+nodes, in practice a truncated or half-written file.
+
+Not fatal, and the trap worth knowing about: an empty or mistyped
+`OASIS_IN` gives you `processing 0 files`, `all done`, exit 0 and an empty
+output directory. Read the file count before believing the job worked.
+
+Nothing ties either `rpart.out` to the contents of `OASIS_IN`, so feeding
+it weights that belong to some third partition produces a wrongly permuted
+set without complaint.
+
 ## Verification
 
 The output cannot be byte-compared against an independently-generated
 target, because reorder vs. fresh-SCRIP-run produce different file metadata
-and different floating-point rounding. The right test is:
+and different floating-point rounding.
 
-> Every variable in the output must contain exactly the same set of values
-> as the input — just permuted.
+The check below tests that every variable in the output holds exactly the
+same set of values as the input, just permuted. That is necessary but not
+sufficient: it passes for *any* permutation, including the identity and
+including a wrong one. Read a pass as "nothing was lost or corrupted", not
+as "the mapping is right".
 
 Sorted-hash check (Python + `netCDF4`):
 
@@ -98,6 +135,11 @@ for vn in sorted(set(a.variables) & set(b.variables)):
 
 For the dars2 mesh this gives 7/7 on `rstos.nc` and 19/19 on
 `rmp_A320_to_feom_BICUBIC.nc`.
+
+The only sufficient test is end-to-end: a short coupled run at the new core
+count, with the exchanged fields compared against the same run at the old
+one. Expect physical agreement rather than bit reproducibility, since
+changing the partition changes FP summation order in FESOM anyway.
 
 ## Background
 
